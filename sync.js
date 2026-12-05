@@ -22,7 +22,7 @@ function entities(d) {
 }
 
 const hashOf = (key, o) =>
-  key === 'settings' ? JSON.stringify([o.fixedSource, o.incomeSources])
+  key === 'settings' ? JSON.stringify([o.fixedSource, o.incomeSources, o.sourceNotes, o.essentialNote])
   : key.startsWith('m:') ? ''
   : JSON.stringify(o, (k, v) => (k === 'u' ? undefined : v));
 

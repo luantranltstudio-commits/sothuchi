@@ -257,3 +257,12 @@ details.setup ol { padding-left: 20px; font-size: 13.5px; line-height: 1.6; }
 details.setup a { color: var(--accent); }
 pre.code { font: 11.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--surface-2); padding: 10px; border-radius: 8px; overflow: auto; max-height: 220px; white-space: pre; margin: 6px 0 0; }
 code { font-family: ui-monospace, Menlo, monospace; font-size: .92em; }
+
+/* Chú thích */
+.cat-note { font-size: 12px; color: var(--muted); margin: -2px 0 6px 17px; line-height: 1.4; }
+.src-note { margin: -4px 0 8px; }
+.note-box { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+.note-box b { color: var(--text); }
+.sel-hint { font-size: 12.5px; color: var(--muted); min-height: 1em; line-height: 1.4; }
+.alloc-row .alloc-note { grid-column: 2 / -1; font-size: 13px; color: var(--muted); padding: 6px 8px; margin-bottom: 6px; }
+@media (max-width: 640px) { .alloc-row .alloc-note { grid-row: 3; grid-column: 1 / -1; margin-bottom: 0; } }

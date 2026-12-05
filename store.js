@@ -27,8 +27,28 @@ export function migrate(d) {
   d.installments ||= [];
   d.deleted ||= {};
   d.settings.incomeSources ||= ['Lương', 'Dạy học', 'Studio', 'Khác'];
+  // Chú thích lấy từ ghi chú trong sheet (chỉ điền khi chưa có)
+  d.settings.sourceNotes ??= { ...DEFAULT_SOURCE_NOTES };
+  d.settings.essentialNote ??= DEFAULT_ESSENTIAL_NOTE;
+  for (const a of d.settings.allocations) if (a.note === undefined && DEFAULT_ALLOC_NOTES[a.id]) a.note = DEFAULT_ALLOC_NOTES[a.id];
   return d;
 }
+
+export const DEFAULT_ALLOC_NOTES = {
+  wealth: 'Tích lũy và đầu tư tài sản dài hạn, hướng đến tự do tài chính.',
+  career: 'Nâng cao kiến thức, kỹ năng và năng lực tạo thu nhập.',
+  health: 'Đầu tư vào sức khỏe, khả năng phục hồi và hiệu suất làm việc.',
+  relation: 'Nuôi dưỡng các mối quan hệ thông qua quà tặng và trải nghiệm chung.',
+  enjoy: 'Dành cho sở thích, đam mê và những trải nghiệm mang lại niềm vui.',
+  opportunity: 'Dự phòng vốn để nắm bắt các cơ hội đầu tư, kinh doanh hoặc phát triển bất ngờ.',
+};
+export const DEFAULT_SOURCE_NOTES = {
+  'Lương': 'Thu nhập cố định hàng tháng.',
+  'Dạy học': 'Theo dõi danh sách học viên.',
+  'Studio': 'Theo dõi danh sách Mix & Master.',
+  'Khác': 'Theo dõi danh sách bán đồ.',
+};
+export const DEFAULT_ESSENTIAL_NOTE = 'Khoản bắt buộc hàng tháng (nhà, điện, nước, trả góp, sinh hoạt cơ bản, phần mềm) — trừ vào thu nhập trước khi tính X.';
 
 export function emptyMonth() { return { incomes: [], expenses: [] }; }
 
@@ -63,12 +83,12 @@ export function seed() {
     { id: 'opportunity', name: 'Opportunity Fund', pct: 0.05 },
   ].map((a, i) => ({ ...a, color: PALETTE[i] }));
 
-  return {
+  return migrate({
     version: VERSION,
     settings: { fixedSource: 'Lương', incomeSources: ['Lương', 'Dạy học', 'Studio', 'Khác'], allocations },
     installments: [],
     months: {},
-  };
+  });
 }
 
 export { shiftMonth };

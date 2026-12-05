@@ -67,6 +67,8 @@ const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const catName = (id) => id === ESSENTIAL ? 'Thiết yếu' : !id ? 'Chưa phân loại' : (settings().allocations.find((a) => a.id === id)?.name || 'Không rõ');
 const catColor = (id) => id === ESSENTIAL ? 'var(--essential)' : (settings().allocations.find((a) => a.id === id)?.color || 'var(--muted)');
+const catNote = (id) => id === ESSENTIAL ? (settings().essentialNote || '') : !id ? 'Chưa xếp vào danh mục nào — không tính vào ngân sách danh mục.' : (settings().allocations.find((a) => a.id === id)?.note || '');
+const sourceNote = (src) => settings().sourceNotes?.[src] || '';
 const fmtDate = (iso) => { if (!iso) return ''; const [, m, d] = iso.split('-'); return `${Number(d)}/${Number(m)}`; };
 const amountCls = (n) => (n < 0 ? 'neg' : '');
 
@@ -121,6 +123,7 @@ function viewOverview() {
       <button class="cat-row" data-action="filter-cat" data-cat="${c.id}">
         <div class="cat-top"><span class="dot" style="background:${c.color}"></span><span class="cat-name">${esc(c.name)}</span><span class="muted">${pct(c.pct)}</span>
           <span class="num cat-amt">${fmtShort(c.spent)} / ${fmtShort(c.budget)}</span></div>
+        ${c.note ? `<div class="cat-note">${esc(c.note)}</div>` : ''}
         ${bar(c.budget ? c.spent / c.budget : (c.spent ? 1 : 0), c.color, c.remaining < 0)}
         <div class="cat-sub ${c.remaining < 0 ? 'neg' : 'muted'}">${c.remaining < 0 ? 'Vượt ' + fmt(-c.remaining) : 'Còn ' + fmt(c.remaining)}</div>
       </button>`).join('')}
@@ -181,6 +184,7 @@ function viewExpenses() {
     ? [['Chi phí thiết yếu', items.filter((e) => e.category === ESSENTIAL)], ['Chi tiêu khác', items.filter((e) => e.category !== ESSENTIAL)]]
     : [[null, items]];
   return `<div class="chips">${chips.map(([id, n]) => `<button class="fchip ${f === id ? 'on' : ''}" data-action="set-filter" data-cat="${id}">${esc(n)}</button>`).join('')}</div>
+    ${!['all', 'pending'].includes(f) && catNote(f) ? `<p class="note-box"><b>${esc(catName(f))}:</b> ${esc(catNote(f))}</p>` : ''}
     <div class="summary-line"><span>${items.length} khoản</span><span>Đã trả <b class="num">${fmt(paid)}</b></span>${pend ? `<span>Chờ trả <b class="num">${fmt(pend)}</b></span>` : ''}</div>
     ${groups.map(([title, list]) => list.length ? `<section class="card">${title ? `<div class="card-head"><h3>${title}</h3><span class="muted num">${fmt(list.reduce((a, e) => a + e.amount, 0))}</span></div>` : ''}
       <ul class="list">${list.map(expenseRow).join('')}</ul></section>` : '').join('') || '<p class="empty-small">Không có khoản nào.</p>'}
@@ -200,6 +204,7 @@ function viewIncomes() {
       const list = m.incomes.filter((i) => i.source === src);
       return `<section class="card"><div class="card-head"><h3>${esc(src)}${src === settings().fixedSource ? ' <span class="badge">cố định</span>' : ''}</h3>
         <span class="num"><b>${fmt(s.bySource[src] || 0)}</b></span></div>
+        ${sourceNote(src) ? `<p class="cat-note src-note">${esc(sourceNote(src))}</p>` : ''}
         ${list.length ? `<ul class="list">${list.map((i) => `<li class="row"><button class="row-main" data-action="edit-income" data-id="${i.id}">
           <span class="row-name">${esc(i.name)}${i.recurring ? ' <span class="rec" title="Lặp lại hàng tháng">↻</span>' : ''}</span>
           ${i.note ? `<span class="row-meta muted">${esc(i.note)}</span>` : ''}</button><span class="row-amt num">${fmt(i.amount)}</span></li>`).join('')}</ul>` : ''}
@@ -220,11 +225,16 @@ function viewBudget() {
         <input type="text" value="${esc(c.name)}" data-field="name" aria-label="Tên danh mục">
         <input type="number" value="${Math.round(c.pct * 1000) / 10}" step="0.5" min="0" max="100" data-field="pct" aria-label="Phần trăm" inputmode="decimal">
         <span class="num r">${fmt(c.budget)}</span><span class="num r">${fmt(c.spent)}</span><span class="num r ${amountCls(c.remaining)}">${fmt(c.remaining)}</span>
-        <button class="icon-btn danger" data-action="del-alloc" data-id="${c.id}" aria-label="Xoá">✕</button></div>`).join('')}
+        <button class="icon-btn danger" data-action="del-alloc" data-id="${c.id}" aria-label="Xoá">✕</button>
+        <input type="text" class="alloc-note" value="${esc(c.note || '')}" data-field="note" placeholder="Chú thích: danh mục này dùng cho việc gì…" aria-label="Chú thích ${esc(c.name)}"></div>`).join('')}
       <div class="alloc-row total"><span></span><span>Tổng cộng</span><span class="${s.pctOk ? 'ok-txt' : 'neg'}">${pct(s.pctTotal, 1)}</span>
         <span class="num r">${fmt(s.allocated)}</span><span class="num r">${fmt(s.categories.reduce((a, c) => a + c.spent, 0))}</span><span class="num r">${fmt(s.categories.reduce((a, c) => a + c.remaining, 0))}</span><span></span></div>
     </div>
     <button class="link" data-action="add-alloc">＋ Thêm danh mục</button>
+  </section>
+  <section class="card">
+    <div class="card-head"><h3>Chi phí thiết yếu</h3><span class="num muted">${fmt(s.essentialLimit)}</span></div>
+    <label class="field"><span>Chú thích</span><input type="text" id="essential-note" value="${esc(settings().essentialNote || '')}" placeholder="Những khoản nào được tính là thiết yếu…"></label>
   </section>`;
 }
 
@@ -279,6 +289,8 @@ function viewSettings() {
         <input type="text" id="sources-input" value="${esc(st.incomeSources.join(', '))}"></label>
       <label class="field"><span>Nguồn thu cố định (dùng tính "Hụt thiết yếu")</span>
         <select id="fixed-source">${st.incomeSources.map((s) => `<option ${s === st.fixedSource ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></label>
+      ${st.incomeSources.map((s) => `<label class="field"><span>Chú thích – ${esc(s)}</span>
+        <input type="text" data-source-note="${esc(s)}" value="${esc(sourceNote(s))}" placeholder="Nguồn này gồm những gì…"></label>`).join('')}
     </section>
 
     <section class="card"><div class="card-head"><h3>Dữ liệu</h3></div>
@@ -306,6 +318,13 @@ function openDialog(title, body, { onSave, onDelete } = {}) {
   form.querySelectorAll('[data-close]').forEach((b) => (b.onclick = () => dlg().close()));
   if (onDelete) form.querySelector('[data-del]').onclick = () => { dlg().close(); onDelete(); };
   form.querySelectorAll('[data-amount]').forEach(wireAmount);
+  // Chú thích hiện dưới ô chọn danh mục / nguồn thu
+  form.querySelectorAll('select[name=category], select[name=source]').forEach((sel) => {
+    const hint = sel.parentElement.querySelector('.sel-hint');
+    const upd = () => { hint.textContent = sel.name === 'category' ? catNote(sel.value) : sourceNote(sel.value); };
+    sel.addEventListener('change', upd);
+    upd();
+  });
   dlg().showModal();
   const first = form.querySelector('[autofocus]');
   if (first) setTimeout(() => first.focus(), 50);
@@ -350,7 +369,7 @@ function expenseDialog(existing) {
   openDialog(existing ? 'Sửa khoản chi' : 'Thêm chi tiêu', `
     ${amountField('amount', e.amount)}
     <label class="field"><span>Khoản chi</span><input name="name" value="${esc(e.name)}" required placeholder="vd: Ăn tối, Cáp XLR…"></label>
-    <label class="field"><span>Danh mục</span><select name="category">${categoryOptions(e.category)}</select></label>
+    <label class="field"><span>Danh mục</span><select name="category">${categoryOptions(e.category)}</select><small class="sel-hint"></small></label>
     <div class="field-row">
       <label class="field"><span>Ngày</span><input type="date" name="date" value="${e.date || ''}"></label>
       <label class="check-field"><input type="checkbox" name="paid" ${e.paid ? 'checked' : ''}><span>Đã thanh toán</span></label>
@@ -389,7 +408,7 @@ function incomeDialog(existing, source) {
   const sources = [...new Set([...settings().incomeSources, i.source])];
   openDialog(existing ? 'Sửa thu nhập' : 'Thêm thu nhập', `
     ${amountField('amount', i.amount)}
-    <label class="field"><span>Nguồn</span><select name="source">${sources.map((s) => `<option ${s === i.source ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></label>
+    <label class="field"><span>Nguồn</span><select name="source">${sources.map((s) => `<option ${s === i.source ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select><small class="sel-hint"></small></label>
     <label class="field"><span>Hạng mục / Học viên / Khách hàng</span><input name="name" value="${esc(i.name)}" required></label>
     <label class="field"><span>Ghi chú</span><input name="note" value="${esc(i.note)}" placeholder="vd: còn 14tr"></label>
     <label class="check-field"><input type="checkbox" name="recurring" ${i.recurring ? 'checked' : ''}><span>Lặp lại hàng tháng</span></label>`, {
@@ -595,7 +614,18 @@ document.addEventListener('change', (e) => {
     if (f === 'pct') a.pct = Math.max(0, Number(e.target.value) || 0) / 100;
     else if (f === 'name') a.name = e.target.value.trim() || a.name;
     else if (f === 'color') a.color = e.target.value;
+    else if (f === 'note') a.note = e.target.value.trim();
     persist(); render();
+    return;
+  }
+  if (e.target.id === 'essential-note') {
+    settings().essentialNote = e.target.value.trim();
+    persist(); render(); toast('Đã lưu chú thích');
+    return;
+  }
+  if (e.target.dataset.sourceNote !== undefined) {
+    settings().sourceNotes = { ...(settings().sourceNotes || {}), [e.target.dataset.sourceNote]: e.target.value.trim() };
+    persist(); render(); toast('Đã lưu chú thích');
     return;
   }
   if (e.target.id === 'sources-input') {
