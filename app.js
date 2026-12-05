@@ -258,7 +258,8 @@ function syncCard() {
   }
   return `<section class="card"><div class="card-head"><h3>Đồng bộ Google Drive</h3><span class="badge">Chưa bật</span></div>
     <p class="small">Lưu dữ liệu vào Google Drive của ông để dùng chung điện thoại và laptop, kiêm luôn sao lưu tự động.</p>
-    <p class="muted small">Đã cài trên máy khác rồi? Bên máy đó vào Cài đặt → <b>Gửi link kết nối</b>, mở link trên máy này là xong.</p>
+    <p class="small" style="margin-top:12px"><b>Đã cài trên máy khác rồi?</b> Bên máy đó vào Cài đặt → <b>Gửi link kết nối</b>, sao chép link rồi dán vào đây:</p>
+    <div class="paste-row"><input type="url" id="sync-paste" placeholder="Dán link kết nối…" autocomplete="off" aria-label="Link kết nối"><button class="btn primary" data-action="sync-paste">Kết nối</button></div>
     <details class="setup"><summary>Cài lần đầu (làm trên laptop, ~5 phút)</summary>
       <ol>
         <li>Mở <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com → Dự án mới</a> (đăng nhập Google).</li>
@@ -651,6 +652,16 @@ const actions = {
     } catch (e) { return toast('⚠️ ' + e.message); }
     setConfig({ url, token });
     toast('✓ Đã kết nối Google Drive');
+    render(); renderSyncBadge();
+    sync.syncNow();
+  },
+  'sync-paste': async () => {
+    const cfg = readConnectLink($('#sync-paste').value);
+    if (!cfg) return toast('⚠️ Link không đúng — cần link có đoạn "#sync=…" gửi từ máy kia');
+    toast('Đang kiểm tra kết nối…');
+    try { await testConnection(cfg); } catch (e) { return toast('⚠️ ' + e.message); }
+    setConfig({ url: cfg.url, token: cfg.token });
+    toast('✓ Đã kết nối — đang tải dữ liệu…');
     render(); renderSyncBadge();
     sync.syncNow();
   },

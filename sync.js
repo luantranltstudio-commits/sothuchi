@@ -117,8 +117,8 @@ export function connectLink(cfg) {
   const base = location.href.split('#')[0];
   return `${base}#sync=${encodeURIComponent(btoa(JSON.stringify({ url: cfg.url, token: cfg.token })))}`;
 }
-export function readConnectLink() {
-  const m = location.hash.match(/^#sync=(.+)$/);
+export function readConnectLink(text = location.hash) {
+  const m = String(text).trim().match(/#sync=([^\s#]+)/);
   if (!m) return null;
   try {
     const c = JSON.parse(atob(decodeURIComponent(m[1])));

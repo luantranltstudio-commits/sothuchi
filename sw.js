@@ -1,6 +1,6 @@
 // Network-first: có mạng thì luôn hỏi máy chủ bản mới nhất (bỏ qua bộ nhớ đệm HTTP),
 // offline thì dùng bản đã lưu.
-const CACHE = 'sothuchi-v8';
+const CACHE = 'sothuchi-v9';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'calc.js', 'store.js', 'sync.js', 'scan.js', 'manifest.webmanifest', 'icon.svg'];
 
 self.addEventListener('install', (e) => {
