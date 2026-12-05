@@ -25,6 +25,7 @@ export function migrate(d) {
   if (!d || typeof d !== 'object' || !d.settings || !d.months) throw new Error('File không đúng định dạng');
   d.version = VERSION;
   d.installments ||= [];
+  d.deleted ||= {};
   d.settings.incomeSources ||= ['Lương', 'Dạy học', 'Studio', 'Khác'];
   return d;
 }

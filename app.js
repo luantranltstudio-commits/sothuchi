@@ -3,6 +3,10 @@ import {
   monthKeyOf, shiftMonth, monthLabel, todayISO,
 } from './calc.js';
 import { load, save, seed, migrate, createMonth, uid, PALETTE } from './store.js';
+import {
+  hashes, stamp, createSync, getConfig, setConfig, newToken, testConnection,
+  connectLink, readConnectLink, scriptCode,
+} from './sync.js';
 
 // ---------------- State ----------------
 const state = {
@@ -17,8 +21,43 @@ const state = {
   state.month = state.data.months[now] ? now : (keys.filter((k) => k <= now).pop() || now);
 }
 let undoSnapshot = null;
+let baseline = hashes(state.data); // để phát hiện bản ghi nào vừa thay đổi
+let pendingRender = false;
+const syncUI = { state: 'off', detail: '', token: newToken() };
 
-const persist = () => { if (!save(state.data)) toast('⚠️ Không lưu được vào trình duyệt'); };
+const persist = () => {
+  baseline = stamp(baseline, state.data);
+  if (!save(state.data)) toast('⚠️ Không lưu được vào trình duyệt');
+  sync.schedule();
+};
+
+const sync = createSync({
+  getData: () => state.data,
+  applyData: (merged) => {
+    state.data = merged;
+    save(state.data);
+    baseline = hashes(state.data);
+    undoSnapshot = null;
+    if (dlg().open) pendingRender = true; else render();
+  },
+  onStatus: (s, detail = '') => {
+    syncUI.state = s;
+    syncUI.detail = detail;
+    renderSyncBadge();
+    if (state.tab === 'settings' && !dlg().open && !document.activeElement?.matches('input, textarea')) render();
+  },
+});
+
+function renderSyncBadge() {
+  const b = document.getElementById('sync-btn');
+  const cfg = getConfig();
+  const st = cfg ? syncUI.state : 'off';
+  b.dataset.state = st;
+  const labels = { off: 'Chưa đồng bộ', syncing: 'Đang đồng bộ…', ok: 'Đã đồng bộ', error: 'Lỗi đồng bộ' };
+  b.querySelector('.sync-txt').textContent = { off: '', syncing: '', ok: '', error: '!' }[st];
+  b.title = labels[st] + (syncUI.detail ? ' – ' + syncUI.detail : '') + (cfg?.lastSync ? ` (lần cuối ${fmtTime(cfg.lastSync)})` : '');
+}
+const fmtTime = (ts) => new Date(ts).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
 const settings = () => state.data.settings;
 const curMonth = () => state.data.months[state.month];
 const ensureMonth = () => curMonth() || createMonth(state.data, state.month);
@@ -189,9 +228,47 @@ function viewBudget() {
   </section>`;
 }
 
+function syncCard() {
+  const cfg = getConfig();
+  if (cfg) {
+    const s = syncUI.state;
+    const badge = { syncing: ['', 'Đang đồng bộ…'], ok: ['ok', 'Đang bật'], error: ['warn', 'Lỗi'], off: ['ok', 'Đang bật'] }[s];
+    return `<section class="card"><div class="card-head"><h3>Đồng bộ Google Drive</h3><span class="badge ${badge[0]}">${badge[1]}</span></div>
+      <p class="small">${cfg.lastSync ? `Lần đồng bộ cuối: <b>${fmtTime(cfg.lastSync)}</b>` : 'Chưa đồng bộ lần nào.'}
+        ${s === 'error' ? `<br><span class="neg">${esc(syncUI.detail)}</span>` : ''}</p>
+      <p class="muted small">Mỗi lần thêm/sửa/xoá, app tự gửi lên Google Drive và lấy thay đổi từ máy khác khi mở app. Dữ liệu trên Drive cũng là bản sao lưu tự động.</p>
+      <div class="btn-grid">
+        <button class="btn primary" data-action="sync-now">↻ Đồng bộ ngay</button>
+        <button class="btn" data-action="sync-share">📲 Gửi link kết nối sang máy khác</button>
+        <button class="btn danger" data-action="sync-disconnect">Ngắt kết nối trên máy này</button>
+      </div>
+      <p class="muted small" style="margin-top:10px">Link kết nối chứa mã bí mật — chỉ gửi cho chính ông (Zalo "Cloud của tôi", email…).</p>
+    </section>`;
+  }
+  return `<section class="card"><div class="card-head"><h3>Đồng bộ Google Drive</h3><span class="badge">Chưa bật</span></div>
+    <p class="small">Lưu dữ liệu vào Google Drive của ông để dùng chung điện thoại và laptop, kiêm luôn sao lưu tự động.</p>
+    <p class="muted small">Đã cài trên máy khác rồi? Bên máy đó vào Cài đặt → <b>Gửi link kết nối</b>, mở link trên máy này là xong.</p>
+    <details class="setup"><summary>Cài lần đầu (làm trên laptop, ~5 phút)</summary>
+      <ol>
+        <li>Mở <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com → Dự án mới</a> (đăng nhập Google).</li>
+        <li>Xoá hết mã có sẵn, dán mã bên dưới vào (đã kèm mã bí mật riêng). <button class="link" data-action="copy-script">Sao chép mã</button></li>
+        <li>Bấm <b>Triển khai → Lần triển khai mới</b> (Deploy → New deployment), bấm ⚙ chọn loại <b>Ứng dụng web</b>.<br>
+          Thực thi dưới dạng: <b>Tôi</b> · Người có quyền truy cập: <b>Bất kỳ ai</b> → <b>Triển khai</b>.</li>
+        <li>Cấp quyền cho script (Google sẽ cảnh báo "ứng dụng chưa xác minh" vì đây là script của chính ông: bấm <i>Nâng cao → Đi tới…</i>).</li>
+        <li>Sao chép <b>URL ứng dụng web</b> (kết thúc bằng <code>/exec</code>), dán vào ô bên dưới rồi bấm Kết nối.</li>
+      </ol>
+      <pre class="code" id="script-code">${esc(scriptCode(syncUI.token))}</pre>
+    </details>
+    <label class="field"><span>URL ứng dụng web</span><input id="sync-url" inputmode="url" placeholder="https://script.google.com/macros/s/…/exec"></label>
+    <label class="field"><span>Mã bí mật (phải giống dòng TOKEN trong mã script)</span><input id="sync-token" value="${esc(syncUI.token)}" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
+    <button class="btn primary" data-action="sync-connect" style="margin-top:10px">Kết nối</button>
+  </section>`;
+}
+
 function viewSettings() {
   const st = settings();
-  return `<section class="card"><div class="card-head"><h3>Trả góp</h3><button class="link" data-action="add-inst">＋ Thêm</button></div>
+  return `${syncCard()}
+    <section class="card"><div class="card-head"><h3>Trả góp</h3><button class="link" data-action="add-inst">＋ Thêm</button></div>
       <p class="muted small">Mỗi khoản góp tạo một khoản chi <i>thiết yếu</i> lặp hàng tháng. Đánh dấu khoản đó "đã trả" sẽ tự cộng 1 kỳ.</p>
       <ul class="list">${state.data.installments.map((i) => `<li class="row"><button class="row-main" data-action="edit-inst" data-id="${i.id}">
         <span class="row-name">${esc(i.name)}</span><span class="row-meta muted">${i.paid}/${i.total} kỳ${i.dueDay ? ' · ngày ' + i.dueDay : ''}${i.note ? ' · ' + esc(i.note) : ''}</span></button>
@@ -205,7 +282,7 @@ function viewSettings() {
     </section>
 
     <section class="card"><div class="card-head"><h3>Dữ liệu</h3></div>
-      <p class="muted small">Dữ liệu chỉ lưu trong trình duyệt của máy này. Nên <b>xuất file sao lưu</b> định kỳ.</p>
+      <p class="muted small">${getConfig() ? 'Dữ liệu được đồng bộ lên Google Drive. Vẫn có thể xuất file sao lưu để cất riêng.' : 'Dữ liệu chỉ lưu trong trình duyệt của máy này. Nên <b>xuất file sao lưu</b> định kỳ hoặc bật đồng bộ.'}</p>
       <div class="btn-grid">
         <button class="btn" data-action="export-json">⬇ Xuất sao lưu (.json)</button>
         <button class="btn" data-action="import-json">⬆ Nhập sao lưu</button>
@@ -448,8 +525,43 @@ const actions = {
     snapshot(); delete state.data.months[state.month]; persist(); toast('Đã xoá tháng', true);
   },
   reset: () => {
-    if (!confirm('Xoá TOÀN BỘ dữ liệu (mọi tháng, trả góp, cài đặt)? Nên xuất sao lưu trước.')) return;
+    if (!confirm(`Xoá TOÀN BỘ dữ liệu (mọi tháng, trả góp, cài đặt)?${getConfig() ? ' Việc xoá sẽ đồng bộ sang mọi máy đã kết nối.' : ''} Nên xuất sao lưu trước.`)) return;
     snapshot(); state.data = seed(); state.month = monthKeyOf(); persist(); toast('Đã xoá toàn bộ dữ liệu', true);
+  },
+  'sync-now': () => {
+    if (!getConfig()) { state.tab = 'settings'; return; }
+    sync.syncNow();
+  },
+  'sync-connect': async () => {
+    const url = $('#sync-url').value.trim();
+    const token = $('#sync-token').value.trim();
+    if (!/^https:\/\/script\.google(usercontent)?\.com\/.+/.test(url)) return toast('⚠️ URL phải là link script.google.com/…/exec');
+    if (token.length < 8) return toast('⚠️ Mã bí mật quá ngắn');
+    toast('Đang kiểm tra kết nối…');
+    try {
+      await testConnection({ url, token });
+    } catch (e) { return toast('⚠️ ' + e.message); }
+    setConfig({ url, token });
+    toast('✓ Đã kết nối Google Drive');
+    render(); renderSyncBadge();
+    sync.syncNow();
+  },
+  'sync-share': async () => {
+    const link = connectLink(getConfig());
+    if (navigator.share) {
+      try { await navigator.share({ title: 'Kết nối Sổ Thu Chi', url: link }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    }
+    try { await navigator.clipboard.writeText(link); toast('Đã sao chép link — gửi sang máy kia rồi mở bằng Chrome'); }
+    catch { prompt('Sao chép link này và mở trên máy kia:', link); }
+  },
+  'sync-disconnect': () => {
+    if (!confirm('Ngắt đồng bộ trên máy này? Dữ liệu trên máy và trên Google Drive vẫn giữ nguyên.')) return;
+    setConfig(null); syncUI.state = 'off'; renderSyncBadge(); toast('Đã ngắt đồng bộ');
+  },
+  'copy-script': async () => {
+    const code = scriptCode($('#sync-token')?.value.trim() || syncUI.token);
+    try { await navigator.clipboard.writeText(code); toast('Đã sao chép mã script'); }
+    catch { toast('Không sao chép được — hãy bôi đen đoạn mã và copy'); }
   },
   undo: () => {
     if (!undoSnapshot) return;
@@ -504,8 +616,43 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'ArrowRight') { state.month = shiftMonth(state.month, 1); render(); }
 });
 
-if (!load()) persist();
+// Mã bí mật gõ tay → cập nhật đoạn mã script hiển thị
+document.addEventListener('input', (e) => {
+  if (e.target.id === 'sync-token') {
+    syncUI.token = e.target.value.trim();
+    const pre = $('#script-code');
+    if (pre) pre.textContent = scriptCode(syncUI.token);
+  }
+});
+dlg().addEventListener('close', () => { if (pendingRender) { pendingRender = false; render(); } });
+
+if (!load()) save(state.data);
 render();
+renderSyncBadge();
+
+// Mở bằng link kết nối (#sync=...) → lưu cấu hình đồng bộ rồi xoá thông tin khỏi thanh địa chỉ
+{
+  const link = readConnectLink();
+  if (link) {
+    history.replaceState(null, '', location.pathname + location.search);
+    const cur = getConfig();
+    if (cur?.url === link.url && cur?.token === link.token) toast('Máy này đã được kết nối');
+    else if (confirm('Kết nối máy này với dữ liệu trên Google Drive?\nDữ liệu hiện có trên máy sẽ được gộp chung.')) {
+      setConfig({ url: link.url, token: link.token });
+      toast('✓ Đã kết nối — đang tải dữ liệu…');
+      renderSyncBadge();
+      if (state.tab === 'settings') render();
+    }
+  }
+}
+
+// Đồng bộ khi mở app, khi quay lại app, khi có mạng lại, và định kỳ 2 phút lúc đang mở
+sync.schedule(200);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') sync.schedule(200); else sync.flush();
+});
+window.addEventListener('online', () => sync.schedule(200));
+setInterval(() => { if (document.visibilityState === 'visible') sync.schedule(0); }, 120000);
 
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
