@@ -543,7 +543,7 @@ function scanCard() {
   if (!info && !syncUI.scanLoading) loadScanInfo();
   const ready = info && info.version >= SCRIPT_VERSION && info.gemini;
   const status = !info ? (syncUI.scanError ? `<span class="neg">Không kiểm tra được: ${esc(syncUI.scanError)}</span>` : 'Đang kiểm tra…')
-    : ready ? '✓ Sẵn sàng — bấm nút 📷 trên màn hình chính để quét.'
+    : ready ? '✓ Sẵn sàng — trên điện thoại, bấm nút 📷 ở màn hình chính để quét.'
     : [info.version < SCRIPT_VERSION ? `Script đang là phiên bản ${info.version}, cần cập nhật lên ${SCRIPT_VERSION}.` : '',
        !info.gemini ? 'Chưa có khoá Gemini (GEMINI_API_KEY).' : ''].filter(Boolean).join(' ');
   return `<section class="card"><div class="card-head"><h3>📷 Quét bill (Gemini)</h3><span class="badge ${ready ? 'ok' : 'warn'}">${ready ? 'Đã bật' : info ? 'Chưa xong' : '…'}</span></div>

@@ -280,3 +280,5 @@ body[data-tab="settings"] .fab-cam, body[data-tab="budget"] .fab-cam, body[data-
 .scan-status { font-size: 13px; color: var(--muted); flex: 1; min-width: 160px; line-height: 1.4; }
 .warn-txt { color: var(--warn) !important; }
 @media (min-width: 900px) { .fab-cam { bottom: 96px; right: 34px; } }
+/* Quét bill chỉ dùng trên điện thoại: ẩn trên máy có chuột (laptop/desktop) */
+@media (hover: hover) and (pointer: fine) { .fab-cam, .scan-row { display: none !important; } }
