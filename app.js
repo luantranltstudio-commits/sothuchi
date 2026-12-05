@@ -329,8 +329,7 @@ function openDialog(title, body, { onSave, onDelete, noFocus = false } = {}) {
     upd();
   });
   dlg().showModal();
-  const scanBtn = form.querySelector('[data-scan]');
-  if (scanBtn) scanBtn.onclick = () => startScan();
+  form.querySelectorAll('[data-scan]').forEach((b) => { b.onclick = () => startScan(b.dataset.scan); });
   const first = form.querySelector('[autofocus]');
   if (first && !noFocus) setTimeout(() => first.focus(), 50);
 }
@@ -372,7 +371,7 @@ function expenseDialog(existing, { noFocus = false } = {}) {
   const e = existing || { name: '', amount: '', category: state.filter && !['all', 'pending'].includes(state.filter) ? state.filter : 'enjoy', paid: true, date: todayISO().startsWith(state.month) ? todayISO() : `${state.month}-01`, note: '', recurring: false };
   if (!settings().allocations.some((a) => a.id === e.category) && e.category !== ESSENTIAL && e.category !== '' && !existing) e.category = settings().allocations[0]?.id || '';
   openDialog(existing ? 'Sửa khoản chi' : 'Thêm chi tiêu', `
-    ${existing ? '' : `<div class="scan-row"><button type="button" class="btn scan-btn" data-scan>📷 Quét bill</button><small class="scan-status"></small></div>`}
+    ${existing ? '' : `<div class="scan-row"><button type="button" class="btn scan-btn" data-scan="camera">📷 Chụp bill</button><button type="button" class="btn scan-btn" data-scan="pick">🖼 Ảnh có sẵn</button><small class="scan-status"></small></div>`}
     ${amountField('amount', e.amount)}
     <label class="field"><span>Khoản chi</span><input name="name" value="${esc(e.name)}" required placeholder="vd: Ăn tối, Cáp XLR…"></label>
     <label class="field"><span>Danh mục</span><select name="category">${categoryOptions(e.category)}</select><small class="sel-hint"></small></label>
@@ -494,17 +493,18 @@ function exportCSV() {
 }
 
 // ---------------- Quét bill ----------------
-function startScan() {
+// camera: mở thẳng máy ảnh (ảnh chụp không lưu vào thư viện); pick: chọn ảnh có sẵn (vd. ảnh chụp màn hình chuyển khoản)
+function startScan(source = 'camera') {
   if (!getConfig()) {
     toast('Cần bật Đồng bộ Google Drive trước — quét bill dùng chung script đó');
     if (dlg().open) dlg().close();
     state.tab = 'settings'; render();
     return;
   }
-  $('#scan-file').click();
+  $(source === 'pick' ? '#scan-pick' : '#scan-file').click();
 }
 
-$('#scan-file').addEventListener('change', async (e) => {
+async function onScanFile(e) {
   const file = e.target.files[0];
   e.target.value = '';
   const cfg = getConfig();
@@ -512,9 +512,10 @@ $('#scan-file').addEventListener('change', async (e) => {
   if (!dlg().open || !$('#sheet-form [data-scan]')) expenseDialog(null, { noFocus: true });
   const form = $('#sheet-form');
   const el = (n) => form.elements.namedItem(n);
-  const btn = form.querySelector('[data-scan]');
+  const btns = [...form.querySelectorAll('[data-scan]')];
+  const btn = btns[0];
   const status = form.querySelector('.scan-status');
-  btn.disabled = true;
+  btns.forEach((b) => { b.disabled = true; });
   status.className = 'scan-status';
   status.textContent = '⏳ Đang đọc bill… (khoảng 3–10 giây)';
   try {
@@ -533,9 +534,11 @@ $('#scan-file').addEventListener('change', async (e) => {
     status.textContent = '⚠️ ' + (navigator.onLine === false ? 'Cần có mạng để quét bill' : err.message);
     status.classList.add('neg');
   } finally {
-    btn.disabled = false;
+    btns.forEach((b) => { b.disabled = false; });
   }
-});
+}
+$('#scan-file').addEventListener('change', onScanFile);
+$('#scan-pick').addEventListener('change', onScanFile);
 
 function scanCard() {
   const cfg = getConfig();

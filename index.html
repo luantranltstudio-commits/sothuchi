@@ -41,7 +41,8 @@
   <dialog id="sheet"><form id="sheet-form" method="dialog" autocomplete="off"></form></dialog>
   <div id="toast" role="status" aria-live="polite"></div>
   <input type="file" id="import-file" accept="application/json,.json" hidden>
-  <input type="file" id="scan-file" accept="image/*" hidden>
+  <input type="file" id="scan-file" accept="image/*" capture="environment" hidden>
+  <input type="file" id="scan-pick" accept="image/*" hidden>
 
   <script type="module" src="app.js"></script>
 </body>
