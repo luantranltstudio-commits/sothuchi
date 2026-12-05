@@ -34,7 +34,7 @@ Dữ liệu lưu riêng trong trình duyệt của từng máy → dùng **Cài 
 
 ## Cấu trúc
 
-- `js/calc.js` — toàn bộ công thức (thuần, không đụng giao diện) → thêm chỉ số mới ở đây.
-- `js/store.js` — lưu trữ localStorage, cấu hình mặc định, tạo tháng mới.
-- `js/app.js` — giao diện, các hộp thoại nhập liệu.
-- `css/style.css` — giao diện (tự đổi sáng/tối theo máy).
+- `calc.js` — toàn bộ công thức (thuần, không đụng giao diện) → thêm chỉ số mới ở đây.
+- `store.js` — lưu trữ localStorage, cấu hình mặc định, tạo tháng mới.
+- `app.js` — giao diện, các hộp thoại nhập liệu.
+- `style.css` — giao diện (tự đổi sáng/tối theo máy).
