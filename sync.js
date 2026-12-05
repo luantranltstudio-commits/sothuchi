@@ -106,6 +106,19 @@ export function getConfig() {
 export function setConfig(c) {
   try { c ? localStorage.setItem(CFG_KEY, JSON.stringify(c)) : localStorage.removeItem(CFG_KEY); } catch { /* bỏ qua */ }
 }
+/** Mã bí mật cho lần cài đầu: giữ cố định qua các lần mở trang (để khớp với script đã dán). */
+export function pendingToken() {
+  const K = 'sothuchi.newtoken';
+  let t = null;
+  try { t = localStorage.getItem(K); } catch { /* bỏ qua */ }
+  if (!t) { t = newToken(); try { localStorage.setItem(K, t); } catch { /* bỏ qua */ } }
+  return t;
+}
+/** Người dùng có thể dán cả dòng `const TOKEN = '...';` → lấy phần mã. */
+export function cleanToken(s) {
+  const m = String(s).match(/TOKEN\s*=\s*['"]([^'"]+)['"]/);
+  return (m ? m[1] : String(s)).trim().replace(/^['"]|['";]+$/g, '');
+}
 export function newToken() {
   const b = new Uint8Array(18);
   crypto.getRandomValues(b);
@@ -129,14 +142,21 @@ export function readConnectLink(text = location.hash) {
 // ---------------- Gọi máy chủ ----------------
 
 export async function call(cfg, body) {
-  const res = await fetch(cfg.url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // tránh preflight CORS với Apps Script
-    body: JSON.stringify({ token: cfg.token, ...body }),
-  });
+  let res;
+  try {
+    res = await fetch(cfg.url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // tránh preflight CORS với Apps Script
+      body: JSON.stringify({ token: cfg.token, ...body }),
+    });
+  } catch {
+    throw new Error(navigator.onLine === false ? 'Không có mạng'
+      : 'Không gọi được script — kiểm tra lúc Triển khai đã chọn "Người có quyền truy cập: Bất kỳ ai" và URL kết thúc bằng /exec');
+  }
   if (!res.ok) throw new Error('Máy chủ trả lỗi ' + res.status);
   let j;
   try { j = await res.json(); } catch { throw new Error('Link máy chủ không đúng (không phải Apps Script của app)'); }
+  if (j.error === 'Sai mã bí mật') throw new Error('Sai mã bí mật — mở Apps Script, sao chép mã trong dòng const TOKEN = \'…\' rồi dán vào ô Mã bí mật');
   if (!j.ok && !j.conflict) throw new Error(j.error || 'Lỗi máy chủ');
   return j;
 }

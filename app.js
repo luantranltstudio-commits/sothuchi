@@ -4,7 +4,7 @@ import {
 } from './calc.js';
 import { load, save, seed, migrate, createMonth, uid, PALETTE } from './store.js';
 import {
-  hashes, stamp, createSync, getConfig, setConfig, newToken, testConnection,
+  hashes, stamp, createSync, getConfig, setConfig, pendingToken, cleanToken, testConnection,
   connectLink, readConnectLink, scriptCode, SCRIPT_VERSION,
 } from './sync.js';
 import { scanBill, scanInfo } from './scan.js';
@@ -24,7 +24,7 @@ const state = {
 let undoSnapshot = null;
 let baseline = hashes(state.data); // để phát hiện bản ghi nào vừa thay đổi
 let pendingRender = false;
-const syncUI = { state: 'off', detail: '', token: newToken() };
+const syncUI = { state: 'off', detail: '', token: pendingToken() };
 
 const persist = () => {
   baseline = stamp(baseline, state.data);
@@ -78,7 +78,7 @@ function toast(msg, undo = false) {
   el.innerHTML = esc(msg) + (undo ? ' <button data-action="undo">Hoàn tác</button>' : '');
   el.classList.add('show');
   clearTimeout(toast.t);
-  toast.t = setTimeout(() => el.classList.remove('show'), undo ? 6000 : 2400);
+  toast.t = setTimeout(() => el.classList.remove('show'), undo ? 6000 : String(msg).startsWith('⚠️') ? 8000 : 2400);
 }
 function snapshot() { undoSnapshot = JSON.stringify(state.data); }
 
@@ -643,7 +643,7 @@ const actions = {
   },
   'sync-connect': async () => {
     const url = $('#sync-url').value.trim();
-    const token = $('#sync-token').value.trim();
+    const token = cleanToken($('#sync-token').value);
     if (!/^https:\/\/script\.google(usercontent)?\.com\/.+/.test(url)) return toast('⚠️ URL phải là link script.google.com/…/exec');
     if (token.length < 8) return toast('⚠️ Mã bí mật quá ngắn');
     toast('Đang kiểm tra kết nối…');
@@ -751,7 +751,7 @@ document.addEventListener('keydown', (e) => {
 // Mã bí mật gõ tay → cập nhật đoạn mã script hiển thị
 document.addEventListener('input', (e) => {
   if (e.target.id === 'sync-token') {
-    syncUI.token = e.target.value.trim();
+    syncUI.token = cleanToken(e.target.value);
     const pre = $('#script-code');
     if (pre) pre.textContent = scriptCode(syncUI.token);
   }
