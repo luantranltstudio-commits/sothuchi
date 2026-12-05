@@ -128,7 +128,7 @@ export function readConnectLink() {
 
 // ---------------- Gọi máy chủ ----------------
 
-async function call(cfg, body) {
+export async function call(cfg, body) {
   const res = await fetch(cfg.url, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // tránh preflight CORS với Apps Script
@@ -199,17 +199,24 @@ export function createSync({ getData, applyData, onStatus }) {
 
 // ---------------- Mã cho Google Apps Script ----------------
 
-export const scriptCode = (token) => `// Sổ Thu Chi – máy chủ đồng bộ (Google Apps Script)
+export const SCRIPT_VERSION = 2;
+
+export const scriptCode = (token) => `// Sổ Thu Chi – máy chủ đồng bộ + quét bill (Google Apps Script) – phiên bản ${SCRIPT_VERSION}
 // Dữ liệu lưu trong file "so-thu-chi-data.json" ở Google Drive của bạn.
+// Quét bill: thêm GEMINI_API_KEY trong Project Settings → Script properties.
 const TOKEN = '${token}';
 const FILE_NAME = 'so-thu-chi-data.json';
+const SCRIPT_VERSION = ${SCRIPT_VERSION};
 
 function doPost(e) {
+  const body = JSON.parse(e.postData.contents);
+  if (body.token !== TOKEN) return out_({ ok: false, error: 'Sai mã bí mật' });
+  if (body.action === 'info') return out_(info_());
+  if (body.action === 'gemini') return out_(gemini_(body));
+
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
-    const body = JSON.parse(e.postData.contents);
-    if (body.token !== TOKEN) return out_({ ok: false, error: 'Sai mã bí mật' });
     const state = read_();
     if (body.action === 'get') return out_({ ok: true, rev: state.rev, data: state.data });
     if (body.action === 'put') {
@@ -225,7 +232,40 @@ function doPost(e) {
 }
 
 function doGet() {
-  return out_({ ok: true, app: 'so-thu-chi' });
+  return out_({ ok: true, app: 'so-thu-chi', version: SCRIPT_VERSION });
+}
+
+function info_() {
+  const props = PropertiesService.getScriptProperties();
+  return { ok: true, version: SCRIPT_VERSION, gemini: !!props.getProperty('GEMINI_API_KEY') };
+}
+
+// Gọi Gemini (khoá API nằm trong Script properties, không bao giờ gửi về app)
+function gemini_(body) {
+  const props = PropertiesService.getScriptProperties();
+  const key = props.getProperty('GEMINI_API_KEY');
+  if (!key) return { ok: false, error: 'Chưa có GEMINI_API_KEY trong Script properties' };
+  const model = props.getProperty('GEMINI_MODEL') || 'gemini-flash-latest';
+  const parts = [{ text: body.prompt }];
+  if (body.image) parts.push({ inline_data: { mime_type: body.mime || 'image/jpeg', data: body.image } });
+  const payload = { contents: [{ role: 'user', parts: parts }], generationConfig: { temperature: 0, responseMimeType: 'application/json' } };
+  if (body.schema) payload.generationConfig.responseSchema = body.schema;
+  const res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
+    method: 'post',
+    contentType: 'application/json',
+    headers: { 'x-goog-api-key': key },
+    payload: JSON.stringify(payload),
+    muteHttpExceptions: true,
+  });
+  let j = {};
+  try { j = JSON.parse(res.getContentText()); } catch (err) {}
+  if (res.getResponseCode() !== 200) {
+    return { ok: false, error: 'Gemini lỗi ' + res.getResponseCode() + ': ' + ((j.error && j.error.message) || 'không rõ') };
+  }
+  const c = j.candidates && j.candidates[0];
+  const text = c && c.content && c.content.parts && c.content.parts[0] && c.content.parts[0].text;
+  if (!text) return { ok: false, error: 'Gemini không trả kết quả' };
+  return { ok: true, text: text };
 }
 
 function file_() {

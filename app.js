@@ -5,8 +5,9 @@ import {
 import { load, save, seed, migrate, createMonth, uid, PALETTE } from './store.js';
 import {
   hashes, stamp, createSync, getConfig, setConfig, newToken, testConnection,
-  connectLink, readConnectLink, scriptCode,
+  connectLink, readConnectLink, scriptCode, SCRIPT_VERSION,
 } from './sync.js';
+import { scanBill, scanInfo } from './scan.js';
 
 // ---------------- State ----------------
 const state = {
@@ -278,6 +279,7 @@ function syncCard() {
 function viewSettings() {
   const st = settings();
   return `${syncCard()}
+    ${scanCard()}
     <section class="card"><div class="card-head"><h3>Trả góp</h3><button class="link" data-action="add-inst">＋ Thêm</button></div>
       <p class="muted small">Mỗi khoản góp tạo một khoản chi <i>thiết yếu</i> lặp hàng tháng. Đánh dấu khoản đó "đã trả" sẽ tự cộng 1 kỳ.</p>
       <ul class="list">${state.data.installments.map((i) => `<li class="row"><button class="row-main" data-action="edit-inst" data-id="${i.id}">
@@ -308,7 +310,7 @@ function viewSettings() {
 const dlg = () => $('#sheet');
 let dlgSubmit = null;
 
-function openDialog(title, body, { onSave, onDelete } = {}) {
+function openDialog(title, body, { onSave, onDelete, noFocus = false } = {}) {
   const form = $('#sheet-form');
   form.innerHTML = `<header class="dlg-head"><h2>${title}</h2><button type="button" class="icon-btn" data-close aria-label="Đóng">✕</button></header>
     <div class="dlg-body">${body}</div>
@@ -326,8 +328,10 @@ function openDialog(title, body, { onSave, onDelete } = {}) {
     upd();
   });
   dlg().showModal();
+  const scanBtn = form.querySelector('[data-scan]');
+  if (scanBtn) scanBtn.onclick = () => startScan();
   const first = form.querySelector('[autofocus]');
-  if (first) setTimeout(() => first.focus(), 50);
+  if (first && !noFocus) setTimeout(() => first.focus(), 50);
 }
 
 function wireAmount(input) {
@@ -363,10 +367,11 @@ function categoryOptions(sel) {
   return opts.map(([id, n]) => `<option value="${id}" ${id === sel ? 'selected' : ''}>${esc(n)}</option>`).join('');
 }
 
-function expenseDialog(existing) {
+function expenseDialog(existing, { noFocus = false } = {}) {
   const e = existing || { name: '', amount: '', category: state.filter && !['all', 'pending'].includes(state.filter) ? state.filter : 'enjoy', paid: true, date: todayISO().startsWith(state.month) ? todayISO() : `${state.month}-01`, note: '', recurring: false };
   if (!settings().allocations.some((a) => a.id === e.category) && e.category !== ESSENTIAL && e.category !== '' && !existing) e.category = settings().allocations[0]?.id || '';
   openDialog(existing ? 'Sửa khoản chi' : 'Thêm chi tiêu', `
+    ${existing ? '' : `<div class="scan-row"><button type="button" class="btn scan-btn" data-scan>📷 Quét bill</button><small class="scan-status"></small></div>`}
     ${amountField('amount', e.amount)}
     <label class="field"><span>Khoản chi</span><input name="name" value="${esc(e.name)}" required placeholder="vd: Ăn tối, Cáp XLR…"></label>
     <label class="field"><span>Danh mục</span><select name="category">${categoryOptions(e.category)}</select><small class="sel-hint"></small></label>
@@ -487,6 +492,90 @@ function exportCSV() {
   download(`thu-chi-${state.month}.csv`, '﻿' + rows.map((r) => r.map(q).join(',')).join('\n'), 'text/csv');
 }
 
+// ---------------- Quét bill ----------------
+function startScan() {
+  if (!getConfig()) {
+    toast('Cần bật Đồng bộ Google Drive trước — quét bill dùng chung script đó');
+    if (dlg().open) dlg().close();
+    state.tab = 'settings'; render();
+    return;
+  }
+  $('#scan-file').click();
+}
+
+$('#scan-file').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  const cfg = getConfig();
+  if (!file || !cfg) return;
+  if (!dlg().open || !$('#sheet-form [data-scan]')) expenseDialog(null, { noFocus: true });
+  const form = $('#sheet-form');
+  const el = (n) => form.elements.namedItem(n);
+  const btn = form.querySelector('[data-scan]');
+  const status = form.querySelector('.scan-status');
+  btn.disabled = true;
+  status.className = 'scan-status';
+  status.textContent = '⏳ Đang đọc bill… (khoảng 3–10 giây)';
+  try {
+    const r = await scanBill(cfg, file, settings(), todayISO());
+    if (!dlg().open || !form.contains(btn)) return; // người dùng đã đóng hộp thoại
+    el('amount').value = String(r.amount);
+    el('amount').dispatchEvent(new Event('input'));
+    el('name').value = r.name;
+    if (r.category) { el('category').value = r.category; el('category').dispatchEvent(new Event('change')); }
+    if (r.date) el('date').value = r.date;
+    el('note').value = [r.merchant && !r.name.toLowerCase().includes(r.merchant.toLowerCase()) ? r.merchant : '', r.note].filter(Boolean).join(' · ');
+    const otherMonth = r.date && !r.date.startsWith(state.month);
+    status.textContent = '✓ Đã điền từ bill — kiểm tra lại rồi bấm Lưu' + (otherMonth ? ` (bill ngày ${fmtDate(r.date)}, sẽ lưu vào ${monthLabel(state.month).toLowerCase()})` : '');
+    status.classList.add(otherMonth ? 'warn-txt' : 'ok-txt');
+  } catch (err) {
+    status.textContent = '⚠️ ' + (navigator.onLine === false ? 'Cần có mạng để quét bill' : err.message);
+    status.classList.add('neg');
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+function scanCard() {
+  const cfg = getConfig();
+  if (!cfg) return '';
+  const info = syncUI.scan;
+  if (!info && !syncUI.scanLoading) loadScanInfo();
+  const ready = info && info.version >= SCRIPT_VERSION && info.gemini;
+  const status = !info ? (syncUI.scanError ? `<span class="neg">Không kiểm tra được: ${esc(syncUI.scanError)}</span>` : 'Đang kiểm tra…')
+    : ready ? '✓ Sẵn sàng — bấm nút 📷 trên màn hình chính để quét.'
+    : [info.version < SCRIPT_VERSION ? `Script đang là phiên bản ${info.version}, cần cập nhật lên ${SCRIPT_VERSION}.` : '',
+       !info.gemini ? 'Chưa có khoá Gemini (GEMINI_API_KEY).' : ''].filter(Boolean).join(' ');
+  return `<section class="card"><div class="card-head"><h3>📷 Quét bill (Gemini)</h3><span class="badge ${ready ? 'ok' : 'warn'}">${ready ? 'Đã bật' : info ? 'Chưa xong' : '…'}</span></div>
+    <p class="small">${status}</p>
+    <details class="setup" ${ready ? '' : 'open'}><summary>Cài đặt (làm trên laptop, ~5 phút)</summary>
+      <ol>
+        <li>Tạo khoá Gemini miễn phí: mở <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> → <b>Create API key</b> → sao chép khoá.</li>
+        <li>Mở script đồng bộ trên <a href="https://script.google.com/home" target="_blank" rel="noopener">script.google.com</a> → ⚙ <b>Cài đặt dự án</b> (Project Settings) → kéo xuống <b>Thuộc tính tập lệnh</b> (Script properties) → <b>Thêm</b>: tên <code>GEMINI_API_KEY</code>, giá trị là khoá vừa sao chép → <b>Lưu</b>.</li>
+        <li>Quay lại trình soạn thảo (biểu tượng <code>&lt;&gt;</code>), xoá hết mã cũ, dán mã mới <button class="link" data-action="copy-script">Sao chép mã script mới</button> → 💾 Lưu.</li>
+        <li><b>Triển khai → Quản lý các lần triển khai</b> (Deploy → Manage deployments) → ✏️ → Phiên bản: <b>Phiên bản mới</b> (New version) → <b>Triển khai</b>. Link giữ nguyên, không cần kết nối lại.</li>
+        <li>Nếu Google hỏi cấp quyền thì bấm cho phép (script giờ cần quyền gọi Gemini). Nếu không thấy hỏi: trong trình soạn thảo chọn hàm <code>doGet</code> → <b>Chạy</b> (Run) → cấp quyền.</li>
+        <li>Quay lại đây bấm <b>Kiểm tra lại</b>.</li>
+      </ol>
+    </details>
+    <button class="btn" data-action="scan-check">↻ Kiểm tra lại</button>
+    <p class="muted small" style="margin-top:10px">Ảnh bill được gửi cho Google Gemini để đọc rồi bỏ đi, app không lưu ảnh. Với gói miễn phí, Google có thể dùng dữ liệu gửi lên để cải thiện sản phẩm — đừng quét giấy tờ nhạy cảm (CCCD, sao kê…).</p>
+  </section>`;
+}
+
+async function loadScanInfo() {
+  const cfg = getConfig();
+  if (!cfg) return;
+  syncUI.scanLoading = true;
+  syncUI.scanError = '';
+  try { syncUI.scan = await scanInfo(cfg); }
+  catch (e) { syncUI.scan = null; syncUI.scanError = e.message; }
+  finally {
+    syncUI.scanLoading = false;
+    if (state.tab === 'settings' && !dlg().open && !document.activeElement?.matches('input, textarea')) render();
+  }
+}
+
 $('#import-file').addEventListener('change', async (e) => {
   const file = e.target.files[0];
   e.target.value = '';
@@ -575,10 +664,12 @@ const actions = {
   },
   'sync-disconnect': () => {
     if (!confirm('Ngắt đồng bộ trên máy này? Dữ liệu trên máy và trên Google Drive vẫn giữ nguyên.')) return;
-    setConfig(null); syncUI.state = 'off'; renderSyncBadge(); toast('Đã ngắt đồng bộ');
+    setConfig(null); syncUI.state = 'off'; syncUI.scan = null; renderSyncBadge(); toast('Đã ngắt đồng bộ');
   },
+  'scan-bill': () => startScan(),
+  'scan-check': () => { syncUI.scan = null; syncUI.scanError = ''; loadScanInfo(); },
   'copy-script': async () => {
-    const code = scriptCode($('#sync-token')?.value.trim() || syncUI.token);
+    const code = scriptCode(getConfig()?.token || $('#sync-token')?.value.trim() || syncUI.token);
     try { await navigator.clipboard.writeText(code); toast('Đã sao chép mã script'); }
     catch { toast('Không sao chép được — hãy bôi đen đoạn mã và copy'); }
   },

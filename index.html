@@ -35,11 +35,13 @@
 
   <main id="view"></main>
 
+  <button class="fab-cam" data-action="scan-bill" aria-label="Quét bill bằng camera" title="Quét bill">📷</button>
   <button class="fab" data-action="add-expense" aria-label="Thêm chi tiêu">＋ <span>Chi tiêu</span></button>
 
   <dialog id="sheet"><form id="sheet-form" method="dialog" autocomplete="off"></form></dialog>
   <div id="toast" role="status" aria-live="polite"></div>
   <input type="file" id="import-file" accept="application/json,.json" hidden>
+  <input type="file" id="scan-file" accept="image/*" hidden>
 
   <script type="module" src="app.js"></script>
 </body>
